@@ -18,6 +18,14 @@ from src import app as A
 from src import __version__, settings
 
 
+def shown(p) -> str:
+    # what a calculator's box shows: the cover's text while it is over it (a Total of 0: UNDEFINED), else its own
+    if not p._covered:
+        return p.pct_entry.get()
+    c = p.cover
+    return "".join(c.itemcget(i, "text") for i in reversed(c.find_all()))
+
+
 class TestData(unittest.TestCase):
     # every test here: its own data folder (test mode: never the user's settings, never the Start menu)
     def setUp(self):
@@ -229,8 +237,11 @@ class Window(TestData):
         # percent of total is always greyed out")
         p = self.app.panes[0]
         pct = p.buttons["pct"]
+        self.assertEqual((self.app.total_var.get(), pct.cget("state")), ("0", "normal"),
+                         "at the start: 0 (user's), a Total: usable")
+        self.app.total_var.set("")
         self.assertEqual((self.app.total_var.get(), pct.cget("state"), pct.cget("bg")), ("", "disabled", A.T.func),
-                         "at the start: no Total, greyed")
+                         "emptied: no Total, greyed")
         p.pct_entry.insert(0, "5.64")
         with mock.patch.object(self.app.total_entry, "focus_set") as total_focus, \
                 mock.patch.object(p.pct_entry, "focus_set") as box_focus, mock.patch.object(self.app, "changed") as due:
@@ -284,8 +295,9 @@ class Window(TestData):
         self.assertEqual(numbers(), ["1,250", "625", "7"])
         self.app.total_var.set("0")
         self.assertEqual(numbers(), ["0", "0", "7"], "a Total of 0: 0")
-        self.assertEqual([(p.pct_mode, p.pct_entry.get()) for p in (a, b)],
-                         [(Decimal("25"), "25"), (Decimal("12.5"), "12.5")], "their percentages kept")
+        self.assertEqual([(p.pct_mode, p.pct_entry.get(), shown(p)) for p in (a, b)],
+                         [(Decimal("25"), "25", "undefined ← 25"), (Decimal("12.5"), "12.5", "undefined ← 12.5")],
+                         "their percentages kept, shown as undefined ← (user's)")
         self.assertFalse(self.marked(a) or self.marked(b), "the percentages in use: not blue")
         self.app.total_var.set("4000")
         self.assertEqual(numbers(), ["1,000", "500", "7"], "a Total again: followed")
@@ -302,13 +314,16 @@ class Window(TestData):
         self.app.total_var.set("300")
         self.assertEqual(numbers(), ["75", "37.5", "30"])
 
-    def test_the_total_s_c_empties_it(self):
-        # (user's: "Add a C button after Total to clear it"; greyed while the Total is empty: choice)
+    def test_the_total_s_c_sets_it_to_0(self):
+        # (user's: "Add a C button after Total to clear it", then "Pushing C on the total should make it 0"; greyed
+        # while the Total is empty: choice)
         app = self.app
         c = app.clear_button
         self.assertEqual(app.top.pack_slaves()[:4], [app.settings_button.box, app.total_label, app.total_entry, c.box],
                          "right after the Total's box")
-        self.assertEqual((c.cget("text"), c.cget("state")), ("C", "disabled"), "no Total: greyed")
+        self.assertEqual((c.cget("text"), c.cget("state")), ("C", "normal"), "the Total starts at 0 (user's): usable")
+        app.total_var.set("")
+        self.assertEqual(c.cget("state"), "disabled", "no Total: greyed")
         p = app.panes[0]
         app.total_var.set("5,000")
         self.assertEqual(c.cget("state"), "normal", "a Total: usable")
@@ -317,8 +332,11 @@ class Window(TestData):
         self.keys(q, "9")
         with mock.patch.object(app.total_entry, "focus_set") as focus:
             c.invoke()
-        self.assertEqual((app.total_var.get(), c.cget("state"), focus.call_count), ("", "disabled", 1),
-                         "emptied, greyed, the keyboard in its box")
+        self.assertEqual((app.total_var.get(), c.cget("state"), focus.call_count), ("0", "normal", 1),
+                         "0 (not empty: still usable), the keyboard in its box")
+        self.assertEqual((app.total_entry.index("sel.first"), app.total_entry.index("sel.last")), (0, 1),
+                         "the 0 selected: typing replaces it")
+        self.assertEqual(p.buttons["pct"].cget("state"), "normal", "a Total of 0 is a Total: % of Total usable")
         self.assertEqual([p.number.cget("text"), q.number.cget("text")], ["0", "9"],
                          "following the Total: 0; a number of its own stays")
         app.total_var.set("8000")
@@ -329,6 +347,109 @@ class Window(TestData):
         self.assertEqual(app.clear_button.cget("state"), "disabled", "blanks: greyed")
         app.set_theme("dark")
         self.assertEqual(app.clear_button.cget("state"), "disabled", "another theme: still greyed")
+
+    def test_the_total_starts_at_0_and_every_box_says_undefined_in_italics(self):
+        # (user's: "Start the total at 0"; "when the total is 0, the % of total should say undefined in italics";
+        # "slightly greyer than the % of Total number")
+        app = self.app
+        q = app.add()
+        self.assertEqual((app.total_var.get(), app.clear_button.cget("state")), ("0", "normal"))
+        self.assertEqual(app.fonts["box_italic"].cget("slant"), "italic")
+        self.assertNotEqual(A.T.undefined, A.T.text)
+        for p in (app.panes[0], q):
+            self.assertEqual((shown(p), p.pct_entry.get(), p.buttons["pct"].cget("state")), ("undefined", "", "normal"),
+                             "no percentage of 0; a Total of 0 is a Total: % of Total usable")
+            self.assertEqual((p.cover.itemcget("undef", "font"), p.cover.itemcget("undef", "fill")),
+                             (str(app.fonts["box_italic"]), A.T.undefined))
+        with mock.patch.object(q, "clipboard_append") as copied, mock.patch.object(q, "clipboard_clear"):
+            q.box_copy()
+        copied.assert_not_called()
+        q._cover_clicked()
+        self.assertEqual(shown(q), "", "clicked: the box to type into")
+        q.pct_entry.insert(0, "5")
+        self.assertEqual((q.pct_entry.get(), q.pct_entry.cget("fg")), ("5", A.T.changed), "typed: the user's")
+        app.total_var.set("5,000")
+        p = app.panes[0]
+        self.assertEqual((shown(p), p.pct_entry.cget("font"), p.pct_entry.cget("fg")),
+                         ("0", str(app.fonts["box"]), A.T.text), "a Total: its percentage, upright, the text's colour")
+
+    def test_a_typed_percentage_is_kept_at_a_total_of_0_and_shown_while_edited(self):
+        # (user's: "keep the typed percentages, even if the total is 0", shown as "undefined -> 25" with the arrow
+        # turned to point to undefined, the arrow "the same grey, but don't italics"; "clicking/typing into the box
+        # will show that typed number for you to change. It goes back to showing undefined when you are done if that
+        # total is still 0")
+        app, root = self.app, self.root
+        p = app.panes[0]
+        app.total_var.set("2,000")
+        self.pct(p, "25")
+        app.total_var.set("0")
+        self.assertEqual((p.number.cget("text"), shown(p), p.pct_entry.get(), p.pct_mode),
+                         ("0", "undefined ← 25", "25", Decimal("25")))
+        c, box, italic = p.cover, str(app.fonts["box"]), str(app.fonts["box_italic"])
+        self.assertEqual([(c.itemcget(t, "font"), c.itemcget(t, "fill")) for t in ("undef", "arrow", "num")],
+                         [(italic, A.T.undefined), (box, A.T.undefined), (box, A.T.text)],
+                         "undefined in italics, the arrow upright, both grey; 25 in the box's colour")
+        self.assertNotIn("(", shown(p))
+        with mock.patch.object(p, "clipboard_append") as copied, mock.patch.object(p, "clipboard_clear"):
+            p.box_copy()
+        copied.assert_called_once_with("25")
+        with mock.patch.object(root, "focus_get", return_value=p.pct_entry):
+            p._render()  # (clicked into: FocusIn)
+            self.assertEqual(shown(p), "25", "itself, to change")
+            p.pct_entry.delete(0, "end")
+            p.pct_entry.insert(0, "30")
+        p._render()  # (done: FocusOut)
+        self.assertEqual((shown(p), p.pct_entry.get()), ("undefined ← 30", "30"), "the Total still 0: undefined")
+        self.assertEqual(c.itemcget("num", "fill"), A.T.changed, "30 typed, not applied: blue")
+        self.assertTrue(self.marked(p), "% of Total lit")
+        app.total_var.set("1,000")
+        self.assertEqual((shown(p), p.number.cget("text")), ("30", "250"),
+                         "a Total: the 30 typed shows; the number still 25 % of it")
+        p.press("pct")
+        self.assertEqual(p.number.cget("text"), "300")
+        app.total_var.set("")
+        self.assertEqual(shown(p), "30", "no Total: as it is")
+
+    def test_the_keypad_types_into_the_total_holding_the_cursor(self):
+        # (user's: "when click in total, I should be able to use the calculator keys")
+        app, root = self.app, self.root
+        a = app.panes[0]
+        app.total_var.set("1,000")
+        self.pct(a, "10")
+        app.total_var.set("0")
+        e = app.total_entry
+        with mock.patch.object(root, "focus_get", return_value=e), mock.patch.object(root, "focus_set") as focus:
+            e.icursor("end")
+            for k in ("5", "0", "0", "."):
+                a.press(k)
+            self.assertEqual(app.total_var.get(), "500.", "typed into the Total: its lone 0 replaced")
+            a.press("back")
+            self.assertEqual(app.total_var.get(), "500")
+            focus.assert_not_called()
+        self.assertEqual(a.number.cget("text"), "50", "the calculator following it: 10 % of 500")
+        with mock.patch.object(root, "focus_get", return_value=e), mock.patch.object(root, "focus_set") as focus:
+            a.press("+")
+        focus.assert_called_once()
+        self.assertEqual(app.total_var.get(), "500", "any other key: the calculator's, the Total kept")
+        app.total_var.set("0")
+        self.assertEqual(app._total_typed(SimpleNamespace(char="7", state=0)), "break")
+        self.assertEqual(app.total_var.get(), "7", "the keyboard into its lone 0: replaced too")
+        self.assertIsNone(app._total_typed(SimpleNamespace(char="8", state=0)), "not a lone 0: Tk's own")
+
+    def test_some_margin_between_the_box_and_percent_of_total(self):
+        # (user's: "add some margin between the % of Total and the button")
+        p = self.app.panes[0]
+        e, b, r = p.pct_entry, p.buttons["pct"].box, p.buttons["remove"].box
+
+        def gaps():
+            self.root.update_idletasks()
+            return b.winfo_x() - (e.winfo_x() + e.winfo_width()), r.winfo_x() - (b.winfo_x() + b.winfo_width())
+        p.apply_fit(A.FIT_LEVELS[0], False)
+        self.assertGreater(A.BOX_GAP, 2, "more than the keys' gap")
+        self.assertGreaterEqual(A.BOX_GAP, 12, "(user's) \"Increase the padding more\": 12, was 6")
+        self.assertEqual(gaps(), (self.app.px(A.BOX_GAP), self.app.px(2)), "the box's margin; Remove's as before")
+        p.apply_fit(next(f for f in A.FIT_LEVELS if not f.pad), False)
+        self.assertEqual(gaps(), (1, 1), "no padding left: 1 px each, as the keys'")
 
     def test_an_empty_box_asks_for_a_percentage(self):
         p = self.app.panes[0]
@@ -477,6 +598,7 @@ class Window(TestData):
     def test_c_resets_the_percentage_to_0(self):
         # (user's: "pushing C also resets the % of Total to 0") whoever filled the box, with or without a Total
         p = self.app.panes[0]
+        self.app.total_var.set("")  # (no Total; it starts at 0: user's)
         p.pct_entry.insert(0, "12.5")
         self.keys(p, "c")
         self.assertEqual((p.pct_entry.get(), p.box_auto, p.box_exact), ("0", True, 0), "no Total, typed: 0")
@@ -504,6 +626,7 @@ class Window(TestData):
         # (user's: "on start when the calculation value is 0 and there is a total value set, the percentage should
         # also be 0")
         p = self.app.panes[0]
+        self.app.total_var.set("")  # (no Total; it starts at 0: user's)
         self.assertEqual(p.pct_entry.get(), "", "no Total: empty")
         self.app.total_var.set("5,000")
         self.assertEqual((p.number.cget("text"), p.pct_entry.get(), p.box_auto), ("0", "0", True), "a Total typed: 0")
@@ -534,6 +657,7 @@ class Window(TestData):
         # (user's: "when the percentage is being changed, thus not matching the calculation number, change the text
         # color to blue and highlight the % of Total button. Don't highlight that button otherwise")
         p = self.app.panes[0]
+        self.app.total_var.set("")  # (no Total; it starts at 0: user's)
         self.assertFalse(self.marked(p), "empty")
         p.pct_entry.insert(0, "0")
         self.assertFalse(self.marked(p), "0 at 0, no Total")
@@ -582,6 +706,7 @@ class Window(TestData):
     def test_a_number_typed_before_the_total_gets_its_percentage_then(self):
         # (an empty box is nobody's: a Total typed fills it as it fills a 0)
         p = self.app.panes[0]
+        self.app.total_var.set("")  # (no Total; it starts at 0: user's)
         self.keys(p, "5", "0", "0")
         self.assertEqual(p.pct_entry.get(), "", "no Total: nothing")
         self.app.total_var.set("2,000")
@@ -626,13 +751,15 @@ class Window(TestData):
     def test_a_click_on_a_calculator_takes_the_keys_from_the_boxes(self):
         # (user's bug: "when I use the calculator, it deletes the total": Tk's buttons take no focus, so after
         # typing the Total its box kept the keyboard and a Backspace typed for the calculator went into it). Its own
-        # percentage box keeps the digits, point and ⌫ (user's: the next test): ± goes to the calculator
+        # percentage box and the Total's keep the digits, point and ⌫ (user's: the next tests): ± goes to the calculator
         app, root = self.app, self.root
         p = app.panes[0]
-        for box, key in ((app.total_entry, "7"), (p.pct_entry, "neg")):
+        with mock.patch.object(root, "focus_get", return_value=root):
+            p.press("7")
+        for box in (app.total_entry, p.pct_entry):
             with mock.patch.object(root, "focus_get", return_value=box), \
                     mock.patch.object(root, "focus_set") as focus:
-                p.press(key)
+                p.press("neg")
                 p._clicked()
             self.assertEqual(focus.call_count, 2, "a key clicked, the display clicked: the keyboard to the calculators")
         with mock.patch.object(root, "focus_get", return_value=root), mock.patch.object(root, "focus_set") as focus:
@@ -642,7 +769,7 @@ class Window(TestData):
                 mock.patch.object(root, "focus_set") as focus:
             p.press("9")
         focus.assert_not_called()
-        self.assertEqual(p.number.cget("text"), "-789", "every key counted (7, ±, 8, 9)")
+        self.assertEqual(p.number.cget("text"), "789", "every key counted (7, ±, ±, 8, 9)")
 
     def test_the_keypad_types_into_the_box_holding_the_cursor(self):
         # (user's: "Allow using the calculator button numbers inside the % of total box too if the cursor is clicked
@@ -718,6 +845,7 @@ class Window(TestData):
         self.assertEqual((row["weight"], row["uniform"] or ""), (0, ""), "only as tall as its text, not a key row")
         self.assertEqual(p.grid_rowconfigure(5)["uniform"], "keys")
         e = p.pct_entry
+        self.app.total_var.set("")  # (an empty box: no Total; at the start's 0 it shows UNDEFINED)
         e.insert("end", "1234567")
         self.assertEqual(e.get(), "", "7 digits refused")
         for ch in "123456":
@@ -815,6 +943,10 @@ class SettingsAndThemes(TestData):
         self.assertIs(slaves[0], gear.box, "packed first, on the left: in front of the Total")
         self.assertEqual(gear.box.pack_info()["side"], "left")
         self.assertEqual(slaves[1].cget("text"), "Total (100%):")
+        self.app.top.update_idletasks()
+        self.assertEqual(self.app.total_label.winfo_x() - (gear.box.winfo_x() + gear.box.winfo_width()),
+                         self.app.px(A.GEAR_GAP), "(user's) a small gap before the Total")
+        self.assertGreater(A.GEAR_GAP, 6, "wider than the 6 px it was")
         self.assertIn(gear.cget("text"), (A.GEAR, "\u2699"))
         p = self.app.panes[0]
         self.assertNotIn("settings", p.buttons, "no gear in the calculators")
@@ -1139,7 +1271,9 @@ class Fitting(TestData):
         self.assertEqual(int(p.grid_info()["padx"]), s(A.GAP))
         self.assertEqual(int(app.top.pack_info()["padx"]), s(A.EDGE))
         self.assertEqual(int(p.buttons["pct"].cget("pady")), s(A.FIT_LEVELS[0].bar_pady))
-        self.assertEqual(self.ints(p.buttons["pct"].box.pack_info()["padx"]), (s(2), 0))
+        self.assertEqual(self.ints(p.buttons["pct"].box.pack_info()["padx"]), (s(A.BOX_GAP), 0),
+                         "(user's) some margin between the box and % of Total")
+        self.assertEqual(self.ints(p.buttons["remove"].box.pack_info()["padx"]), (s(2), 0))
 
     def test_the_window_can_get_small(self):
         s = self.app.px
@@ -1698,6 +1832,7 @@ class CopyPaste(TestData):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.app = A.App(self.root, show=False)
+        self.app.total_var.set("")  # (these were written for an empty Total: it starts at 0, user's)
         self.p = self.app.panes[0]
         self.clip = ["12,500.75"]
         second = self.app.add()

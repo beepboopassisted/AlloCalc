@@ -32,7 +32,8 @@ APP_ID = "AlloCalc.App"  # (the Start menu shortcut's too: shortcut.APP_ID)
 # percentage the number doesn't show (user's: blue)
 Theme = namedtuple("Theme", "name dark bg pane text dim key key_hover key_down func func_hover func_down "
                             "accent accent_hover accent_down accent_text remove_text off_text field field_edge bad "
-                            "key_edge outline func_text hover_text border changed")
+                            "key_edge outline func_text hover_text border changed undefined")
+# (undefined: a calculator's box at a Total of 0, slightly greyer than its text: user's)
 THEMES = {
     # Windows 11 Calculator's dark theme
     "dark": Theme("dark", True, bg="#191919", pane="#202020", text="#ffffff", dim="#9d9d9d",
@@ -40,14 +41,14 @@ THEMES = {
                   func_down="#2a2a2a", accent="#4cc2ff", accent_hover="#47b1e8", accent_down="#42a1d2",
                   accent_text="#000000", remove_text="#ff99a4", off_text="#5d5d5d", field="#2d2d2d",
                   field_edge="#454545", bad="#ff99a4", key_edge="", outline="", func_text="#ffffff", hover_text="",
-                  border="", changed="#4cc2ff"),
+                  border="", changed="#4cc2ff", undefined="#cfcfcf"),
     # the first design (light, Windows 11 like)
     "light": Theme("light", False, bg="#eef0f3", pane="#fbfbfc", text="#1b1b1b", dim="#5f6670",
                    key="#ffffff", key_hover="#f5f6f8", key_down="#e6e8eb", func="#f3f4f6", func_hover="#e9ebee",
                    func_down="#dfe2e6", accent="#0067c0", accent_hover="#1975c5", accent_down="#005a9e",
                    accent_text="#ffffff", remove_text="#b42318", off_text="#a0a4aa", field="#ffffff",
                    field_edge="#c4c9d0", bad="#b42318", key_edge="#d5d9df", outline="", func_text="#1b1b1b",
-                   hover_text="", border="", changed="#0067c0"),
+                   hover_text="", border="", changed="#0067c0", undefined="#464b53"),
     # Windows' high contrast themes (black, white text, a white edge on every key, box and pane; the mouse
     # inverts a key: cyan, black text; pressed: white) with a trading terminal's green function keys
     "contrast": Theme("contrast", True, bg="#000000", pane="#000000", text="#ffffff",
@@ -55,7 +56,8 @@ THEMES = {
                       func_hover="#1aebff", func_down="#ffffff", accent="#00ff00", accent_hover="#1aebff",
                       accent_down="#ffffff", accent_text="#000000", remove_text="#ff6b6b", off_text="#a6a6a6",
                       field="#000000", field_edge="#ffffff", bad="#ff6b6b", key_edge="#ffffff", outline="#ffffff",
-                      func_text="#00ff00", hover_text="#000000", border="#ffffff", changed="#4da6ff"),
+                      func_text="#00ff00", hover_text="#000000", border="#ffffff", changed="#4da6ff",
+                      undefined="#c0c0c0"),
 }
 T = THEMES["dark"]  # the theme in use (App.set_theme)
 
@@ -99,6 +101,11 @@ TOP_LEVELS = (("Total (100%):", "+ Add Calculator", 14, False), ("Total:", "+ Ad
 HISTORY_ICON = ""  # History glyph of Segoe Fluent Icons / Segoe MDL2 Assets ("↺" without them)
 BIN = ""  # their Delete glyph: the history's Clear all ("Clear" without them)
 GEAR = ""  # Settings glyph of Segoe Fluent Icons / Segoe MDL2 Assets ("⚙" without them)
+GEAR_GAP = 12  # px between the gear and "Total (100%):" (user's: "a small gap"; 6 before)
+# px between a calculator's percentage box and its % of Total at the roomy fit levels (user's: "add some margin
+# between the % of Total and the button", then "Increase the padding more": 6, now 12; the keys' 2 before); no
+# padding left (pad 0): 1 px, as the keys'
+BOX_GAP = 12
 
 # keypad under the percentage row: rows of (label, key, kind)
 KEYPAD = (
@@ -121,6 +128,10 @@ ALT = 0x20000  # (event.state's Alt on Windows)
 # point and ⌫ too: choice); the other keys go to the calculator
 BOX_KEYS = frozenset(("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "back"))
 ZERO = Decimal(0)  # (a number at 0: its percentage)
+# (user's) a calculator's box at a Total of 0: UNDEFINED (its own percentage: none of 0), or "undefined ← 25" for a
+# percentage typed (the arrow pointing to undefined: user's), drawn over the box (CalcPane._render)
+UNDEFINED = "undefined"
+ARROW = " ← "
 # The thousands separator shown (Settings, user's): comma (default), space (a thin space, U+2009: a gap only, Copy
 # gives the digits alone), none. The engine writes commas: replaced as shown (shown)
 SEPARATORS = {"comma": ",", "space": " ", "none": ""}
@@ -130,6 +141,38 @@ SEP = ","  # (the one in use: App, set_separator)
 def shown(text: str) -> str:
     # a number or sum as the engine writes it ("1,234.5 +") with the separator in use
     return text if SEP == "," else text.replace(",", SEP)
+
+
+def into_zero(e: tk.Entry, ch: str) -> bool:
+    # A digit typed (or clicked: type_key) into a box holding a lone "0" (a calculator's at 0, or after its C; the Total
+    # at 0: user's) replaces it, as a calculator's display does: "25", not "025" or "250" (the boxes are
+    # right-aligned: a click left of the 0 puts the cursor before it); "." gives "0.". False: not such a key, or not
+    # a lone "0"
+    if len(ch) != 1 or ch not in "0123456789." or e.get() != "0":
+        return False
+    e.delete(0, "end")
+    e.insert(0, "0." if ch == "." else ch)
+    e.icursor("end")
+    return True
+
+
+def type_key(e: tk.Entry, key: str) -> None:
+    # (user's) A keypad key clicked while a box (a calculator's percentage, the Total) holds the cursor: a digit or
+    # point typed into it at the cursor, ⌫ its Backspace, as the keyboard does there (Tk's tk::EntryInsert /
+    # tk::EntryBackspace: a selection holding the cursor replaced, a selection deleted by ⌫; a lone "0" replaced:
+    # into_zero), then the cursor scrolled into view
+    if key == "back":
+        if e.selection_present():
+            e.delete("sel.first", "sel.last")
+        elif (i := e.index("insert")) > 0:
+            e.delete(i - 1)
+    elif not into_zero(e, key):
+        if e.selection_present() and e.index("sel.first") <= e.index("insert") <= e.index("sel.last"):
+            e.delete("sel.first", "sel.last")
+        e.insert("insert", key)
+    c = e.index("insert")  # (Tk's tk::EntrySeeInsert: the cursor scrolled into view)
+    if c < e.index("@0") or c > e.index(f"@{e.winfo_width()}"):
+        e.xview(c)
 
 
 def look(kind: str) -> tuple[str, str, str, str, str]:
@@ -456,10 +499,19 @@ class CalcPane(tk.Frame):
         self.pct_entry.insert(0, box_text)
         self._writing = False
         self.pct_entry.pack(side="left", fill="both", expand=True)
+        # (user's) at a Total of 0 the box's look: a canvas over it (UNDEFINED in italics, the arrow, the percentage
+        # typed: an Entry has one font and colour), placed while shown (_render); a click on it: the box to edit
+        self.cover = tk.Canvas(bar, bg=T.field, highlightthickness=0, bd=0, cursor="xterm")
+        self.cover.bind("<Configure>", lambda e: self._draw_cover())
+        self.cover.bind("<Button-1>", self._cover_clicked)
+        self.cover.bind("<Button-3>", self.box_menu)
+        self._covered = False
+        self._drawn = None  # (what the cover shows: drawn again only when it changes)
         self.pct_entry.bind("<Return>", lambda e: self.press("pct"))
         self.pct_entry.bind("<KP_Enter>", lambda e: self.press("pct"))
         self.pct_entry.bind("<Escape>", lambda e: self.app.root.focus_set())
-        self.pct_entry.bind("<FocusIn>", lambda e: self.app.activate(self))
+        self.pct_entry.bind("<FocusIn>", lambda e: (self.app.activate(self), self._render()))
+        self.pct_entry.bind("<FocusOut>", lambda e: self._render())   # (user's: UNDEFINED again at a Total of 0)
         # (user's) the box's Copy and Paste, as the display's: its right-click menu, Ctrl+C / Ctrl+V
         self.pct_entry.bind("<Button-3>", self.box_menu)
         self.pct_entry.bind("<Control-Key>", self._box_key)
@@ -467,7 +519,7 @@ class CalcPane(tk.Frame):
         for key, text, kind in (("remove", "Remove", "remove"), ("pct", "% of Total", "pct")):
             b = button(bar, text, kind, lambda k=key: self.press(k), app.fonts["small"])
             b.config(padx=s(6), pady=s(2))
-            b.box.pack(side="right", fill="y", padx=(s(2), 0))
+            b.box.pack(side="right", fill="y", padx=(s(BOX_GAP if key == "pct" else 2), 0))
             self.buttons[key] = b
         self.compact = False  # (the short row: _fit_bar)
         # (the whole row's width at the fit level in use: App._measure's, 0 until it has measured (start); measured
@@ -523,8 +575,9 @@ class CalcPane(tk.Frame):
         if was is None or was.pad != f.pad:
             self.bar.grid_configure(padx=s(f.pad), pady=s(f.pad))
             for k in ("pct", "remove"):
-                # (the gap before each button: the keys' gap; none left: 1 px, so the two still look like two)
-                self.buttons[k].box.pack_configure(padx=(max(1, s(2 * f.pad)), 0))
+                # (the gap before each button: the keys' gap, BOX_GAP before % of Total (user's); none left: 1 px, so
+                # the two still look like two)
+                self.buttons[k].box.pack_configure(padx=(max(1, s((BOX_GAP if k == "pct" else 2) * f.pad)), 0))
             # (no padding left: a 1 px line between the keys, right and below each, or same-coloured keys run together)
             gap = s(f.pad) if f.pad else (0, 1)
             for b in self.keys:
@@ -576,7 +629,7 @@ class CalcPane(tk.Frame):
 
     def state(self) -> tuple:
         # what a rebuild (another theme) keeps: CalcPane(app, master, n, *state)
-        return self.engine, self.pct_mode, self.pct_entry.get(), self.box_auto, self.box_exact
+        return self.engine, self.pct_mode, self.box_text(), self.box_auto, self.box_exact
 
     def _clicked(self) -> None:
         # a click on the pane (not a key): the active one, the keyboard its own; an open history closes (as a click
@@ -644,7 +697,7 @@ class CalcPane(tk.Frame):
         self.refresh()
 
     def _box_text(self) -> str:
-        # what the box's Copy takes: its selection, else all of it
+        # what the box's Copy takes: its selection, else all of it (under the cover: its percentage)
         e = self.pct_entry
         text = e.get()
         if e.selection_present():
@@ -687,36 +740,14 @@ class CalcPane(tk.Frame):
         return None if event.state & ALT or not self._into_zero(event.char) else "break"
 
     def _into_zero(self, ch: str) -> bool:
-        # A digit typed (or clicked: _box_click) into a lone "0" (a calculator at 0, or C: user's) replaces it, as a
-        # calculator's display does: "25", not "025" or "250" (the box is right-aligned: a click left of the 0 puts
-        # the cursor before it); "." gives "0."; the user's edit (_edit). False: not such a key, or not a lone "0"
-        if len(ch) != 1 or ch not in "0123456789." or self.pct_entry.get() != "0":
-            return False
-        e = self.pct_entry
-        e.delete(0, "end")
-        e.insert(0, "0." if ch == "." else ch)
-        e.icursor("end")
-        return True
+        # (into_zero on this calculator's box: its writes are the user's edit, _edit)
+        return into_zero(self.pct_entry, ch)
 
     def _box_click(self, key: str) -> None:
         # (user's) A keypad key clicked while this calculator's box holds the cursor (clicked into: Tk's buttons
-        # take no focus, so it stays there): a digit or point typed into the box at the cursor, ⌫ its Backspace, as
-        # the keyboard does there (Tk's tk::EntryInsert / tk::EntryBackspace: a selection holding the cursor
-        # replaced, a selection deleted by ⌫; a lone "0" replaced: _into_zero; what the box can't hold refused:
-        # _edit, which makes it the user's percentage, blue + lit, a save due). The number is left alone
-        e = self.pct_entry
-        if key == "back":
-            if e.selection_present():
-                e.delete("sel.first", "sel.last")
-            elif (i := e.index("insert")) > 0:
-                e.delete(i - 1)
-        elif not self._into_zero(key):
-            if e.selection_present() and e.index("sel.first") <= e.index("insert") <= e.index("sel.last"):
-                e.delete("sel.first", "sel.last")
-            e.insert("insert", key)
-        c = e.index("insert")  # (Tk's tk::EntrySeeInsert: the cursor scrolled into view)
-        if c < e.index("@0") or c > e.index(f"@{e.winfo_width()}"):
-            e.xview(c)
+        # take no focus, so it stays there): type_key (what the box can't hold refused: _edit, which makes it the
+        # user's percentage, blue + lit, a save due). The number is left alone
+        type_key(self.pct_entry, key)
 
     def toggle_history(self) -> None:
         # the history icon
@@ -755,9 +786,13 @@ class CalcPane(tk.Frame):
         if key == "pct" and not self.app.has_total():
             return  # (user's: the Total empty, % of Total is greyed: Enter in the box does nothing either)
         focus = self.app.focused()
-        if focus is self.pct_entry and key in BOX_KEYS:
-            self._box_click(key)  # (user's: the cursor in this calculator's box: its digits, point and ⌫ type there)
-            return
+        if key in BOX_KEYS and focus is not None:
+            if focus is self.pct_entry:
+                self._box_click(key)  # (user's: the cursor in this calculator's box: its digits, point and ⌫ type there)
+                return
+            if focus is self.app.total_entry:
+                type_key(focus, key)  # (user's: the cursor in the Total's box: they type there; the calculators follow it)
+                return
         self.app.take_keys(focus)  # (any other key clicked: the keyboard types into the calculators, not a box)
         self.app.changed()
         if key == "history":
@@ -804,7 +839,7 @@ class CalcPane(tk.Frame):
         # one; a Total that isn't a number (red) or is 0: to the Total's box (the mode stays: a Total typed then fills the
         # number in; at 0 the number is 0 now: _put_share). An empty Total: never here (user's: % of Total greyed,
         # press). (No note says so: the note line is gone, user's)
-        text = self.pct_entry.get()
+        text = self.box_text()
         if self.box_auto and self.box_exact is not None and text == pct_text(self.box_exact):
             pct = self.box_exact
         else:
@@ -835,7 +870,7 @@ class CalcPane(tk.Frame):
         # a typed one stays (blue or not: it may match the number now, or no longer)
         if self.pct_mode is not None:
             self._put_share()
-        elif self.box_auto or not self.pct_entry.get():
+        elif self.box_auto or not self.box_text():
             self._recalc()
         self.refresh()
 
@@ -843,14 +878,20 @@ class CalcPane(tk.Frame):
         # (user's) The number's percentage of the Total into the box once the number is a whole value: after "=",
         # or while a number is typed with no operator waiting (never mid-sum: an operand is no share). Zero (user's):
         # "0", unless the user typed the box. A share the box can't hold (negative, a million % or more): a box this
-        # wrote is emptied, one the user typed stays. No Total, or an error: the box stays
+        # wrote is emptied, one the user typed stays. An error, or mid-sum: the box stays. No Total (empty, red): the
+        # box stays. (user's) A Total of 0 (the start, the Total's C): a box of the number's own or an empty one holds
+        # none, as its own (box_auto: a new Total fills it in), shown as UNDEFINED (_render); a typed one stays
         e = self.engine
+        if e.error is not None or e.op is not None:
+            return
         total = self.app.total()
-        if e.error is not None or e.op is not None or not total:
+        if not total:
+            if total is not None and (self.box_auto or not self.box_text()):
+                self._set_box("", None, True)
             return
         v = e.value()
         if not v:
-            if self.box_auto or not self.pct_entry.get():
+            if self.box_auto or not self.box_text():
                 self._set_box("0", ZERO)
             return
         exact = percent_of(v, total)
@@ -860,16 +901,75 @@ class CalcPane(tk.Frame):
         elif self.box_auto:
             self._set_box("", None)
 
-    def _set_box(self, text: str, exact: Decimal | None) -> None:
-        # the box's text; exact: the percentage behind it (_recalc's: box_auto), None: the user's / empty
-        if self.pct_entry.get() != text:  # (the same: no rewrite, validation and redraw)
+    def _set_box(self, text: str, exact: Decimal | None, auto: bool | None = None) -> None:
+        # the box's percentage; exact: the percentage behind it (_recalc's: box_auto), None: the user's / empty; auto:
+        # its own all the same (a Total of 0: none behind it). Shown by _render
+        self.box_auto, self.box_exact = (exact is not None) if auto is None else auto, exact
+        self._write(text)
+        self._render()
+
+    def _write(self, text: str) -> None:
+        # the box's text written, not the user's edit; the same text: no rewrite, validation and redraw
+        e = self.pct_entry
+        if e.get() != text:
             self._writing = True
             try:
-                self.pct_entry.delete(0, "end")
-                self.pct_entry.insert(0, text)
+                e.delete(0, "end")
+                e.insert(0, text)
             finally:
                 self._writing = False
-        self.box_auto, self.box_exact = exact is not None, exact
+
+    def box_text(self) -> str:
+        # the box's percentage (its own or typed; "" none): what it holds (the cover is only drawn over it)
+        return self.pct_entry.get()
+
+    def _render(self) -> None:
+        # (user's) At a Total of 0 the box shows UNDEFINED (its own percentage: none of 0), or "undefined ← 25" for a
+        # percentage typed (kept: % of Total and the next Total use it; user's: "keep the typed percentages, even if
+        # the total is 0"): the cover over it (_draw_cover); while it holds the keyboard (being edited: "clicking/
+        # typing into the box will show that typed number for you to change") and at any other Total: the box
+        total = self.app.total()
+        if total is not None and not total and self.app.focused() is not self.pct_entry:
+            self._draw_cover()
+            if not self._covered:
+                self.cover.place(in_=self.pct_entry, x=1, y=1, relwidth=1, relheight=1, width=-2, height=-2)
+                self._covered = True
+        elif self._covered:
+            self.cover.place_forget()
+            self._covered = False
+
+    def _draw_cover(self) -> None:
+        # (user's) UNDEFINED in italics and the arrow upright, both in the grey T.undefined ("slightly greyer than the
+        # % of Total number"), then a percentage typed in the box's own colour, right-aligned as the box's text
+        c, value = self.cover, self.pct_entry.get()
+        typed = value if value and not self.box_auto else ""
+        w, h = c.winfo_width(), c.winfo_height()
+        key = (typed, self._fg(bool(self._lit)), w, h, self.app._font_size["box"])
+        if key == self._drawn:
+            return
+        self._drawn = key
+        c.delete("all")
+        f, x, y = self.app.fonts["box"], w - self.app.px(1), h // 2
+        if typed:
+            c.create_text(x, y, text=typed, anchor="e", font=f, fill=key[1], tags="num")
+            x -= f.measure(typed)
+            c.create_text(x, y, text=ARROW, anchor="e", font=f, fill=T.undefined, tags="arrow")
+            x -= f.measure(ARROW)
+        c.create_text(x, y, text=UNDEFINED, anchor="e", font=self.app.fonts["box_italic"], fill=T.undefined,
+                      tags="undef")
+
+    def _cover_clicked(self, event=None) -> None:
+        # a click on the cover: the box to edit, its percentage shown, the cursor at its end (_render: the cover back
+        # when the keyboard leaves it with the Total still 0)
+        self.cover.place_forget()
+        self._covered = False
+        e = self.pct_entry
+        e.focus_set()
+        e.icursor("end")
+
+    def _fg(self, lit: bool) -> str:
+        # the box's text colour: a changed percentage's blue (_mark_changed), else the text's
+        return T.changed if lit else T.text
 
     def _edit(self, text: str) -> bool:
         # The box's validation (Tk: every change to its text, typed, pasted or set): what it may hold
@@ -889,14 +989,14 @@ class CalcPane(tk.Frame):
         # Total changed since): the box's text blue (T.changed) and % of Total lit; otherwise neither (percentage mode
         # no longer lights it). text: what the box is about to hold (its validation), else what it holds. (user's)
         # The Total empty (cleared, or none typed yet): % of Total ALWAYS greyed, never lit (the box may still be blue)
-        on = self._differs(self.pct_entry.get() if text is None else text)
+        on = self._differs(self.box_text() if text is None else text)
         usable = self.app.has_total()
         if on is not self._lit or usable is not self._usable:
             b = self.buttons["pct"]
             lit(b, on and usable, "pct")
             set_enabled(b, usable, b.normal_bg)
             if on is not self._lit:
-                self.pct_entry.config(fg=T.changed if on else T.text)
+                self.pct_entry.config(fg=self._fg(on))
             self._lit, self._usable = on, usable
 
     def _differs(self, text: str) -> bool:
@@ -925,6 +1025,7 @@ class CalcPane(tk.Frame):
             if label.cget("text") != text:
                 label.config(text=text)
         self._mark_changed()
+        self._render()  # (after _mark_changed: the cover's percentage in the box's colour)
         self._fit()
 
     def _fit(self) -> None:
@@ -975,13 +1076,14 @@ class App:
                       "back": tkfont.Font(root, family="Segoe UI Symbol" if "Segoe UI Symbol" in families else family,
                                           size=10),
                       "box": tkfont.Font(root, family=family, size=11),
+                      "box_italic": tkfont.Font(root, family=family, size=11, slant="italic"),   # (UNDEFINED)
                       "top": tkfont.Font(root, family=family, size=11),
                       "head": tkfont.Font(root, family=family, size=12, weight="bold"),
                       "link": tkfont.Font(root, family=family, size=12, weight="bold", underline=True),
                       "total": tkfont.Font(root, family=family, size=14)}
         # (the sizes the fit levels change: _apply_fonts)
         self._font_size = {n: self.fonts[n].cget("size")
-                           for n in ("title", "expr", "key", "small", "back", "box")}
+                           for n in ("title", "expr", "key", "small", "back", "box", "box_italic")}
         icons = next((f for f in ("Segoe Fluent Icons", "Segoe MDL2 Assets") if f in families), None)
         self.gear = (tkfont.Font(root, family=icons, size=12), GEAR) if icons else (self.fonts["top"], "⚙")
         self.history_icon = (tkfont.Font(root, family=icons, size=11), HISTORY_ICON) if icons else \
@@ -995,7 +1097,7 @@ class App:
         # (Settings' checkbox: empty / ticked)
         self.icon_font = tkfont.Font(root, family=icons, size=13) if icons else self.fonts["head"]
         self.checkbox = ("", "") if icons else ("☐", "☑")
-        self.total_var = tk.StringVar(root)
+        self.total_var = tk.StringVar(root, value="0")  # (user's: the Total starts at 0)
         self.total_var.trace_add("write", lambda *a: self._total_changed())
         self.panes: list[CalcPane] = []
         self.active: CalcPane | None = None
@@ -1060,7 +1162,7 @@ class App:
         font, glyph = self.gear
         self.settings_button = button(top, glyph, "gear", lambda: self.open_settings(), font)
         self.settings_button.config(padx=s(6), pady=s(2))
-        self.settings_button.box.pack(side="left", padx=(0, s(6)))
+        self.settings_button.box.pack(side="left", padx=(0, s(GEAR_GAP)))
         self.total_label = tk.Label(top, text=TOP_LEVELS[self.top_fit][0], bg=T.bg, fg=T.text, font=self.fonts["top"])
         self.total_label.pack(side="left")
         self.total_entry = field(top, textvariable=self.total_var, font=self.fonts["total"],
@@ -1068,7 +1170,9 @@ class App:
         self.total_entry.pack(side="left", padx=s(6), ipady=s(1))
         self.total_entry.bind("<Return>", lambda e: self.root.focus_set())
         self.total_entry.bind("<Escape>", lambda e: self.root.focus_set())
-        # (user's) C right after the Total's box: empties it (clear_total); greyed while it is empty (choice: as % of
+        # (a digit typed into the Total at 0 replaces the 0: into_zero; any other key, or Alt: Tk's own)
+        self.total_entry.bind("<KeyPress>", self._total_typed)
+        # (user's) C right after the Total's box: sets it to 0 (clear_total); greyed while it is empty (choice: as % of
         # Total is)
         self.clear_button = button(top, "C", "func", self.clear_total, self.fonts["top"])
         self.clear_button.config(padx=s(8), pady=s(2))
@@ -1259,8 +1363,8 @@ class App:
         # (each size kept here, `_font_size`: a font's configure re-lays out every widget in the window, and reading
         # its size back is a Tcl command)
         fonts, have = self.fonts, self._font_size
-        for name, size in (("key", f.key), ("small", f.small), ("back", f.small), ("box", f.box), ("expr", f.label),
-                           ("title", max(7, f.label - 1))):
+        for name, size in (("key", f.key), ("small", f.small), ("back", f.small), ("box", f.box), ("box_italic", f.box),
+                           ("expr", f.label), ("title", max(7, f.label - 1))):
             if have[name] != size:
                 fonts[name].configure(size=size)
                 have[name] = size
@@ -1428,11 +1532,20 @@ class App:
         # (user's) something typed in the Total's box (empty or blanks: % of Total greyed in every calculator)
         return bool(self.total_var.get().strip())
 
+    def _total_typed(self, event):
+        # a key typed into the Total's box: a digit or point into its lone "0" replaces it (into_zero); any other
+        # key, or Alt: Tk's own
+        return None if event.state & ALT or not into_zero(self.total_entry, event.char) else "break"
+
     def clear_total(self) -> None:
-        # (user's) the Total's C: the Total emptied, so every calculator following it (% of Total) goes to 0
-        # (_put_share); the keyboard into its box, to type another (choice)
-        self.total_var.set("")
-        self.total_entry.focus_set()
+        # (user's) the Total's C: the Total set to 0 ("Pushing C on the total should make it 0"; it emptied it
+        # before), so every calculator following it (% of Total) goes to 0 (_put_share); the keyboard into its box
+        # with the 0 selected, so what is typed next replaces it (choice)
+        self.total_var.set("0")
+        e = self.total_entry
+        e.focus_set()
+        e.selection_range(0, "end")
+        e.icursor("end")
 
     def _total_changed(self, follow: bool = True) -> None:
         text = self.total_var.get()

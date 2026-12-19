@@ -19,6 +19,14 @@ LADIES = (b"Ladies and Gentlemen of the class of '99: If I could offer you only 
           b"sunscreen would be it.")
 
 
+def shown(p) -> str:
+    # what a calculator's box shows: the cover's text while it is over it (a Total of 0: UNDEFINED), else its own
+    if not p._covered:
+        return p.pct_entry.get()
+    c = p.cover
+    return "".join(c.itemcget(i, "text") for i in reversed(c.find_all()))
+
+
 class Rfc8439(unittest.TestCase):
     # the RFC's own test vectors
     def test_block_2_3_2(self):
@@ -246,13 +254,15 @@ class SaveCalculators(SaveBase):
         again = self.app()
         self.assertEqual(len(again.panes), 3)
         a, b, c = again.panes
-        self.assertEqual([p.pct_entry.get() for p in again.panes], ["35", "12.5", "0.175"])
+        self.assertEqual([p.box_text() for p in again.panes], ["35", "12.5", "0.175"])
+        self.assertEqual([shown(p) for p in again.panes], ["undefined ← 35", "undefined ← 12.5", "undefined ← 0.175"],
+                         "no Total saved (only with Save History): it starts at 0 (user's): shown as undefined")
         self.assertEqual((a.pct_mode, b.pct_mode), (Decimal("35"), None))
-        self.assertEqual([p.buttons["pct"].cget("state") for p in (a, b)], ["disabled"] * 2,
-                         "no Total (saved only with Save History): % of Total greyed (user's)")
-        self.assertEqual(b.pct_entry.cget("fg"), A.T.changed, "12.5 typed, not applied: blue")
+        self.assertEqual([p.buttons["pct"].cget("state") for p in (a, b)], ["normal"] * 2, "a Total of 0: usable")
+        self.assertEqual((b.pct_entry.cget("fg"), b.buttons["pct"].cget("bg")), (A.T.changed, A.T.accent),
+                         "12.5 typed, not applied: blue, % of Total lit")
         self.assertIs(again.active, c)
-        self.assertEqual((again.total_var.get(), c.engine.entry), ("", "0"), "no Total, no number")
+        self.assertEqual((again.total_var.get(), c.engine.entry), ("0", "0"), "no Total saved: it starts at 0 (user's); no number")
         self.assertFalse(c.box_auto, "a percentage kept as typed: a Total typed won't empty it")
         again.total_var.set("2,000")
         self.assertEqual(a.number.cget("text"), "700", "35 % of the Total typed now")
@@ -425,13 +435,13 @@ class SaveCalculators(SaveBase):
                  "Engine": {"Entry": "8"}, "History": [["1 + 7 =", "8", "8"]]}]}, fh)
         app = self.app()
         a, b, c = app.panes
-        self.assertEqual([p.pct_entry.get() for p in app.panes], ["", "12.5", "7"])
+        self.assertEqual([p.box_text() for p in app.panes], ["", "12.5", "7"])
         self.assertEqual([p.pct_mode for p in app.panes], [None, None, Decimal("7")])
         self.assertEqual((a.engine.entry, b.engine.entry, c.engine.entry), ("0", "0", "8"))
         self.assertEqual(c.engine.history, [("1 + 7 =", "8", Decimal("8"))])
         self.assertFalse(c.box_auto)
         self.assertIs(app.active, a)
-        self.assertEqual(app.total_var.get(), "")
+        self.assertEqual(app.total_var.get(), "0", "no Total kept: the start's 0 (user's)")
         self.assertEqual(self.told, [])
 
 
@@ -474,7 +484,7 @@ class SaveDirectory(SaveBase):
         self.settings(app).toggle_save()
         self.assertTrue(saves.move_to(app, None, self.other))
         self.assertEqual(self.asked, [saves.TEXTS["load"].format(self.other)])
-        self.assertEqual([p.pct_entry.get() for p in app.panes], ["1", "2", "3", "4"], "loaded")
+        self.assertEqual([p.box_text() for p in app.panes], ["1", "2", "3", "4"], "loaded")
         self.answer = False
         self.assertTrue(saves.move_to(app, None, ""))  # (the old one went with the move: nothing to ask)
         with open(self.file(self.other), "w", encoding="utf-8") as fh:
@@ -525,7 +535,7 @@ class Encryption(SaveBase):
         self.assertEqual(os.listdir(other), [saves.FILE], "the key never in the save directory")
         app.quit()
         again = self.app()
-        self.assertEqual(again.panes[0].pct_entry.get(), "42", "restored")
+        self.assertEqual(again.panes[0].box_text(), "42", "restored")
         self.assertEqual(self.told, [])
 
     def test_off_writes_it_unencrypted_and_deletes_the_key(self):
@@ -624,7 +634,7 @@ class SaveFile(SaveBase):
         self.assertEqual(self.saved(), app.saver.state, "read back: the same save")
         app.quit()
         again = self.app()
-        self.assertEqual([p.pct_entry.get() for p in again.panes], ["20"])
+        self.assertEqual([p.box_text() for p in again.panes], ["20"])
 
     def test_save_history_lines_hold_only_what_changed_too(self):
         settings.set("SaveHistory", True)
@@ -672,7 +682,7 @@ class SaveFile(SaveBase):
             fh.write(b'{"Set": {"0": {"Bo')  # (a crash while appending)
         app.quit()  # (nothing changed: nothing written)
         again = self.app()
-        self.assertEqual(again.panes[0].pct_entry.get(), "7", "what came before stands")
+        self.assertEqual(again.panes[0].box_text(), "7", "what came before stands")
         self.assertEqual(self.told, [])
         self.percent(again.panes[0], "8", apply=False)
         again.saver.flush()

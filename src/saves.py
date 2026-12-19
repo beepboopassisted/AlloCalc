@@ -339,7 +339,7 @@ def state_of(app, full: bool) -> dict:
     # exactly), and the Total (else None)
     calcs = []
     for p in app.panes:
-        c = {"Box": p.pct_entry.get(), "Pct": _str(p.pct_mode)}
+        c = {"Box": p.box_text(), "Pct": _str(p.pct_mode)}   # (its percentage, whatever it shows: _render)
         if full:
             c.update(Auto=p.box_auto, Exact=_str(p.box_exact), Engine=engine_state(p.engine),
                      History=history_state(p.engine))

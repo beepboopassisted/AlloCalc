@@ -1,4 +1,4 @@
-# AlloCalc 1.1.0
+# AlloCalc 1.1.1
 
 **Allocation Calculator:** enter a total and adjust the allocation percentage with side-by-side calculators.
 
@@ -6,7 +6,7 @@
 
 ## Features
 
-**No installer, just [download](../../releases/download/1.1.0/AlloCalc-1.1.0.zip) and `run`. No dependencies except Python.**
+**No installer, just [download](../../releases/download/1.1.1/AlloCalc-1.1.1.zip) and `run`. No dependencies except Python.**
 
 - **Total On Top** - Type the amount that counts as 100%.
 - **Many Calculators** - Up to 20 calculators.
