@@ -525,20 +525,25 @@ class Lazy(unittest.TestCase):
     def test_a_start_loads_only_what_it_needs(self):
         # (optimize: modules only when needed) a start without a settings file: no json; never ctypes.wintypes (the
         # monitor's work area with plain ctypes types), the Start menu module, the history and Settings windows' modules
-        # (until opened), typing, dataclasses, subprocess, traceback; with a settings file json is read
+        # (until opened), typing, dataclasses, subprocess, traceback, the saves (Save Calculators off) and their
+        # encryption (hmac: OpenSSL); with a settings file json is read; with Save Calculators on the saves too, their
+        # encryption only for an encrypted save
         code = ("import os, sys, tempfile, tkinter as tk\n"
                 "sys.path.insert(0, os.getcwd())\n"
                 "os.environ['ALLOCALC_DATA'] = d = tempfile.mkdtemp()\n"
                 "if sys.argv[1] == 'file':\n"
                 "    open(os.path.join(d, 'settings.json'), 'w').write('{\"MaxCalcs\": 6}')\n"
+                "if sys.argv[1] == 'save':\n"
+                "    open(os.path.join(d, 'settings.json'), 'w').write('{\"SaveCalcs\": true}')\n"
                 "from src import app as A\n"
                 "root = tk.Tk(); root.withdraw(); a = A.App(root, show=False); root.update()\n"
                 "print(sorted(m for m in ('json', 'ctypes.wintypes', 'src.shortcut', 'src.history',\n"
-                "                         'src.settings_window', 'typing', 'dataclasses', 'subprocess', 'traceback')\n"
+                "                         'src.settings_window', 'typing', 'dataclasses', 'subprocess', 'traceback',\n"
+                "                         'src.saves', 'src.cipher', 'hmac')\n"
                 "             if m in sys.modules), a.max_calcs())\n"
                 "root.destroy()\n")
         repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        for arg, want in (("none", "[] 8"), ("file", "['json'] 6")):
+        for arg, want in (("none", "[] 8"), ("file", "['json'] 6"), ("save", "['json', 'src.saves'] 8")):
             out = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code, arg], cwd=repo, capture_output=True,
                                  text=True, timeout=60, creationflags=0x08000000)  # CREATE_NO_WINDOW
             self.assertEqual(out.stderr, "")

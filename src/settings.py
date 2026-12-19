@@ -4,14 +4,19 @@
 # damaged or unreadable file = the defaults; unknown keys and bad values are ignored (dropped by the next
 # write). Theme: "dark", "light" or "contrast"; StartMenu: Add To Start Menu (shortcut.py), True or False;
 # MaxCalcs: how many calculators Add Calculator goes up to, a whole number 1..MAX_LIMIT; TwoRows: the second
-# half of them in a second row, True or False.
+# half of them in a second row, True or False; SaveCalcs: Save Calculators (saves.py), SaveHistory: Save History
+# (their calculations, histories and the Total too), True or False; SaveDir: the save directory ("": this data
+# folder). All off by default (user's). ShowAdvanced: Settings' Show Advanced (its Advanced box shown), True or False.
+# Separator: the thousands separator shown, "comma" (default), "space" or "none" (user's).
 import os
 
 DATA_ENV = "ALLOCALC_DATA"
 FILE = "settings.json"
 THEMES = ("dark", "light", "contrast")
+SEPARATORS = ("comma", "space", "none")
 MAX_LIMIT = 20  # (the Max Calculators slider: 1..20)
-DEFAULTS = {"Theme": "dark", "StartMenu": False, "MaxCalcs": 8, "TwoRows": True}
+DEFAULTS = {"Theme": "dark", "StartMenu": False, "MaxCalcs": 8, "TwoRows": True, "SaveCalcs": False,
+            "SaveHistory": False, "SaveDir": "", "ShowAdvanced": False, "Separator": "comma"}
 _values: dict | None = None  # read once, then kept (forget: read again)
 _unsaved: dict = {}  # values whose write failed: in use this run, written with the next change (code review)
 
@@ -31,9 +36,13 @@ def path() -> str:
 def _ok(key: str, value) -> bool:
     if key == "Theme":
         return value in THEMES
+    if key == "Separator":
+        return value in SEPARATORS
     if key == "MaxCalcs":
         return type(value) is int and 1 <= value <= MAX_LIMIT  # (not a bool, not 5.0)
-    return key in ("StartMenu", "TwoRows") and isinstance(value, bool)
+    if key == "SaveDir":
+        return isinstance(value, str) and len(value) < 1000
+    return key in ("StartMenu", "TwoRows", "SaveCalcs", "SaveHistory", "ShowAdvanced") and isinstance(value, bool)
 
 
 def _load() -> dict:

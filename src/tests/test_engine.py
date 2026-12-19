@@ -311,5 +311,49 @@ class History(unittest.TestCase):
         self.assertEqual(e.text(), "6", "the number stays")
 
 
+
+class Paste(unittest.TestCase):
+    # (the display's right-click Paste) a number on the clipboard, as a calculator takes a typed one
+    def test_numbers_as_typed(self):
+        for text, raw in (("1,234.56", "1234.56"), (" -5 ", "-5"), ("+7", "7"), ("1e3", "1000"), ("1 234", "1234"),
+                          ("0.000001", "0.000001"), ("1.50", "1.50"), ("-0.00", "0.00"), ("00012", "12"),
+                          ("1234567890123456", "1234567890123456"), ("12\u00a0000", "12000")):
+            self.assertEqual(E.paste_text(text), raw, text)
+
+    def test_what_a_calculator_can_t_take(self):
+        for text in ("", "abc", "$5", "12345678901234567", "0.1234567890123456", "1e100", "nan", "inf", "1/2",
+                     "5%", "1.2.3", "x" * 200):
+            self.assertIsNone(E.paste_text(text), text)
+
+    def test_as_if_typed(self):
+        e = run("1 + 2 =")
+        e.paste("10")
+        self.assertEqual((e.text(), e.expr), ("10", ""), "after = a new calculation")
+        e = run("1 +")
+        e.paste("4")
+        e.equals()
+        self.assertEqual(e.text(), "5", "the second number of a sum waiting")
+        e = run("1 ÷ 3 =")
+        e.paste("2")
+        e.digit("5")
+        self.assertEqual(e.text(), "25", "typing goes on from it")
+
+
+class PastePercent(unittest.TestCase):
+    # (the percentage box's Paste) a percentage on the clipboard, as the box takes a typed one
+    def test_percentages_as_the_box_takes_them(self):
+        for text, want in (("12.5", "12.5"), (" 12.5 % ", "12.5"), ("12.5%", "12.5"), ("1,000", "1000"),
+                           (" 33%\r\n", "33"), ("12.5\t%", "12.5"), (".5", ".5"), ("5.", "5."),
+                           ("123456", "123456"), ("1234.56", "1234.56"), ("0", "0"), ("007", "007")):
+            got = E.paste_percent(text)
+            self.assertEqual(got, want, text)
+            self.assertTrue(E.ok_percent(got), "always what the box takes")
+
+    def test_what_the_box_can_t_take(self):
+        for text in ("", " ", "%", ".", "%%", "5%%", "%5", "-5", "+5", "1e3", "1234567", "12345.67", "1.2.3", "abc",
+                     "12%5", "5 of 10", "nan", "x" * 200, "5" + " " * 200):
+            self.assertIsNone(E.paste_percent(text), repr(text))
+
+
 if __name__ == "__main__":
     unittest.main()

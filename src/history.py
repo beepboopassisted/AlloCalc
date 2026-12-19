@@ -56,10 +56,11 @@ class HistoryPanel(tk.Frame):
         else:
             for i, (expr, raw, _) in enumerate(history):
                 row = tk.Frame(self.inner, bg=A.T.pane, cursor="hand2")
-                sum_ = tk.Label(row, text=expr, bg=A.T.pane, fg=A.T.dim, font=app.fonts["expr"], anchor="e",
+                # (with the thousands separator in use: A.shown)
+                sum_ = tk.Label(row, text=A.shown(expr), bg=A.T.pane, fg=A.T.dim, font=app.fonts["expr"], anchor="e",
                                 justify="right", cursor="hand2")
-                result = tk.Label(row, text=group(raw), bg=A.T.pane, fg=A.T.text, font=app.number_font(HISTORY_SIZES[0]),
-                                  anchor="e", cursor="hand2")
+                result = tk.Label(row, text=A.shown(group(raw)), bg=A.T.pane, fg=A.T.text,
+                                  font=app.number_font(HISTORY_SIZES[0]), anchor="e", cursor="hand2")
                 sum_.pack(fill="x", padx=s(10), pady=(s(6), 0))
                 result.pack(fill="x", padx=s(10), pady=(0, s(6)))
                 for w in (row, sum_, result):
@@ -94,6 +95,7 @@ class HistoryPanel(tk.Frame):
 
     def delete(self, i: int) -> None:
         self.pane.engine.forget(i)
+        self.app.changed()
         self.fill()
 
     def _fit(self, width: int) -> None:

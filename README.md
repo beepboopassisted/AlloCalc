@@ -1,4 +1,4 @@
-# AlloCalc 1.0.0
+# AlloCalc 1.1.0
 
 **Allocation Calculator:** enter a total and adjust the allocation percentage with side-by-side calculators.
 
@@ -6,7 +6,7 @@
 
 ## Features
 
-**No installer, just [download](../../releases/download/1.0.0/AlloCalc-1.0.0.zip) and `run`. No dependencies except Python.**
+**No installer, just [download](../../releases/download/1.1.0/AlloCalc-1.1.0.zip) and `run`. No dependencies except Python.**
 
 - **Total On Top** - Type the amount that counts as 100%.
 - **Many Calculators** - Up to 20 calculators.
@@ -37,6 +37,12 @@ The gear in front of **Total** opens Settings:
 - **Max Calculators** - Up to 10 calculators, or 20 with **Two Rows**.
 - **Two Rows** - Splits the calculators into two rows (on by default).
 - **Theme** - Dark (default), Light or High Contrast.
+- **Thousands Separator** - Comma (default), space or none.
+- **Show Advanced** - Shows these options:
+  - **Save Calculators** - Restores the calculators and their percentages at the next start.
+    - **Save History** - Also each calculator's calculation and history, and the Total.
+    - **Save Directory** - Where they're saved (default: AlloCalc's data folder).
+    - **Encrypt Save File** - Encrypts the save with a passcode.
 - **Check For Updates** - Checks GitHub; **Update Now** installs it, logging each step.
 
 ## License

@@ -59,6 +59,25 @@ def parse_number(text: str) -> Decimal | None:
     return d
 
 
+def paste_text(text: str) -> str | None:
+    # (the display's right-click Paste) The clipboard's number as a calculator takes a typed one ("1,234.56" ->
+    # "1234.56", " -5 " -> "-5", "1e3" -> "1000"); None when it isn't one or a calculator can't type it (more than
+    # MAX_DIGITS digits, 1e100 or more)
+    t = text.strip().replace(",", "").replace(" ", "").replace("\u00a0", "")
+    if not t or len(t) > 100 or not all(c in "0123456789.+-eE" for c in t):
+        return None
+    try:
+        d = Decimal(t)
+    except InvalidOperation:
+        return None
+    if not d.is_finite() or abs(d) >= LIMIT:
+        return None
+    raw = f"{d:f}"
+    if sum(c.isdigit() for c in raw) > MAX_DIGITS:  # (as typing counts them: "0.5" is 2)
+        return None
+    return raw.lstrip("-") if not d else raw
+
+
 PCT_DIGITS = 6  # the "% of Total" box: digits it takes (and one decimal point)
 
 
@@ -74,6 +93,18 @@ def parse_percent(text: str) -> Decimal | None:
     if not t or t == "." or not ok_percent(t):
         return None
     return Decimal(t)
+
+
+def paste_percent(text: str) -> str | None:
+    # (the percentage box's Paste) The clipboard's percentage as the box takes it (" 12.5 % " -> "12.5", "1,000" ->
+    # "1000"; spaces, NBSP and commas dropped, one "%" at the end); None when the box can't hold it (a sign, an
+    # exponent, more than PCT_DIGITS digits: as typing it would be refused)
+    if len(text) > 100:
+        return None
+    t = "".join(text.replace(",", "").split())
+    if t.endswith("%"):
+        t = t[:-1]
+    return t if parse_percent(t) is not None else None
 
 
 def share_of(pct: Decimal, total: Decimal) -> Decimal:
@@ -281,6 +312,12 @@ class Engine:
             self.history.clear()
         elif 0 <= i < len(self.history):
             del self.history[i]
+
+    def paste(self, raw: str) -> None:
+        # a pasted number (paste_text's), as if typed: after "=" a new calculation, after an operator its second number
+        self._start()
+        self.exact = None
+        self.entry, self.fresh, self.replace = raw, False, False
 
     def put(self, value: Decimal) -> None:
         # A number made outside the keypad (% of Total) becomes the number shown: the second operand of an
